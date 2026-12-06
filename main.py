@@ -11,9 +11,11 @@ Deadline 2026-12-08T16:15:00Z (23:15 WIB 8 Dec 2026); final phase ends
 Writes the picked one-liner to /output/entry.txt (no trailing newline):
 exactly 90 UTF-8 characters, one line. The self-test also verifies
 two-run determinism — the platform runs the entry twice and both runs
-must write the same bytes — and reads the written file back to re-apply
-the gate (1-180 chars, one line, no trailing newline) to the bytes
-actually on disk, not just the in-memory constant.
+must write the same bytes — and reads each written file back from disk
+to re-apply the gate (1-180 chars, one line, no trailing newline) to
+the bytes actually on disk, not just the in-memory constant, so a
+write that silently truncated or re-encoded the text would fail here
+before it ever reached the grader.
 
 Judge brief criteria, most important first: (1) reads as a one-line
 excuse for breaking something in production — anything off-subject
@@ -124,15 +126,25 @@ def gate_ok(data):
 
 def self_test():
     """Verify the entry deterministically: run twice to two temp files,
-    require byte-identical output, read the written file back and
-    re-apply the gate to the bytes on disk, and print the counts."""
+    require byte-identical output, then read each written file back from
+    disk and re-apply the gate to the bytes actually on disk (not just
+    the in-memory constant), and print the counts."""
     import tempfile
 
-    first = write_entry(os.path.join(tempfile.mkdtemp(), "entry.txt"))
-    second = write_entry(os.path.join(tempfile.mkdtemp(), "entry.txt"))
+    first_path = os.path.join(tempfile.mkdtemp(), "entry.txt")
+    second_path = os.path.join(tempfile.mkdtemp(), "entry.txt")
+    first = write_entry(first_path)
+    second = write_entry(second_path)
     assert first == second, "non-deterministic output across runs"
-    assert gate_ok(first), "gate failed on written bytes"
-    text = first.decode("utf-8")
+    with open(first_path, "rb") as f:
+        first_on_disk = f.read()
+    with open(second_path, "rb") as f:
+        second_on_disk = f.read()
+    assert first_on_disk == first, "written bytes differ from memory"
+    assert second_on_disk == second, "written bytes differ from memory"
+    assert gate_ok(first_on_disk), "gate failed on written bytes"
+    assert gate_ok(second_on_disk), "gate failed on written bytes"
+    text = first_on_disk.decode("utf-8")
     print("entry: %r" % text)
     print("chars: %d" % len(text))
     print("bytes: %d" % len(first))
